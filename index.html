@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A calculadora que se chama a si própria</title>
+<style>
+  :root {
+    --bg: #0d0f14;
+    --panel: #161a22;
+    --panel2: #1e232d;
+    --line: #2d3340;
+    --text: #eef1f7;
+    --muted: #a3acbe;
+    /* 3 cores de destaque: uma por pilar */
+    --p1: #fbbf24;   /* Caso base (âmbar) */
+    --p2: #22d3ee;   /* Passo recursivo (ciano) */
+    --p3: #a3e635;   /* Convergência (lima) */
+    --p1a: rgba(251, 191, 36, .16);
+    --p2a: rgba(34, 211, 238, .14);
+    --p3a: rgba(163, 230, 53, .14);
+    --dark: #0d0f14;
+    --lcd: #0e1c12;
+    --lcdtxt: #b9f46d;
+    --warn: #f59e0b;
+    --over: #ef4444;
+    --disp: "Bahnschrift", "DIN Alternate", "Arial Narrow", "Segoe UI", sans-serif;
+    --sans: "Segoe UI", "Helvetica Neue", Arial, system-ui, sans-serif;
+    --mono: "Cascadia Code", Consolas, ui-monospace, "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  body { font-family: var(--sans); color: var(--text); }
+  h1, h2, h3, p { margin: 0; }
+  button { font-family: var(--sans); cursor: pointer; }
+  button:focus-visible { outline: 4px solid var(--p2); outline-offset: 3px; }
+
+  /* ---------- Palco 1920x1080 escalado ---------- */
+  #canvas {
+    position: absolute; left: 50%; top: 50%;
+    width: 1920px; height: 1080px; transform-origin: center center;
+    background:
+      radial-gradient(1200px 700px at 85% -10%, rgba(34,211,238,.07), transparent 60%),
+      radial-gradient(900px 600px at -10% 110%, rgba(163,230,53,.06), transparent 60%),
+      var(--bg);
+    overflow: hidden;
+  }
+
+  /* ---------- Slides: desenrolam de cima para baixo, como a fita de uma calculadora ---------- */
+  .slide {
+    position: absolute; inset: 0; padding: 60px 96px 96px;
+    display: flex; flex-direction: column;
+    opacity: 0; visibility: hidden; z-index: 1;
+    clip-path: inset(0 0 100% 0);
+    transition: clip-path .75s cubic-bezier(.7, 0, .2, 1), opacity .45s ease, visibility 0s .75s;
+  }
+  .slide.before { clip-path: inset(100% 0 0 0); }
+  .slide.active {
+    opacity: 1; visibility: visible; z-index: 2; clip-path: inset(0 0 0 0);
+    transition: clip-path .75s cubic-bezier(.7, 0, .2, 1), opacity .45s ease, visibility 0s 0s;
+  }
+  .kick { font-family: var(--mono); font-size: 26px; color: var(--p2); letter-spacing: .04em; margin-bottom: 8px; }
+  .kick span { color: var(--muted); }
+  .title { font-family: var(--disp); font-size: 72px; font-weight: 700; line-height: 1.02; letter-spacing: -0.01em; max-width: 1080px; margin-bottom: 30px; white-space: nowrap; }
+  code, .mono { font-family: var(--mono); }
+  .c1 { color: var(--p1); } .c2 { color: var(--p2); } .c3 { color: var(--p3); }
+
+  /* ---------- 1 · Capa ---------- */
+  .s-cover { justify-content: center; padding-left: 130px; }
+  .s-cover .kick { font-size: 30px; margin-bottom: 30px; }
+  .s-cover h1 { font-family: var(--disp); font-size: 118px; font-weight: 700; line-height: .98; letter-spacing: -0.02em; width: 1040px; }
+  .s-cover h1 em { font-style: normal; color: var(--p2); }
+  .s-cover .sub { margin-top: 40px; width: 980px; font-size: 40px; line-height: 1.3; color: var(--muted); }
+  .s-cover .sub b { color: var(--text); }
+  .calc {
+    position: absolute; right: 150px; top: 200px; width: 500px; height: 720px;
+    background: linear-gradient(160deg, #262c38, #171b23);
+    border-radius: 44px; padding: 34px;
+    box-shadow: 0 40px 80px rgba(0,0,0,.55), inset 0 2px 0 rgba(255,255,255,.08);
+    transform: rotate(4deg);
+  }
+  .calc .scr {
+    height: 160px; border-radius: 20px; background: var(--lcd); border: 3px solid #23392a;
+    padding: 18px 24px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end;
+    font-family: var(--mono); color: var(--lcdtxt); text-shadow: 0 0 14px rgba(185,244,109,.45);
+    position: relative; overflow: hidden;
+  }
+  .calc .scr small { font-size: 24px; opacity: .7; }
+  .calc .scr .big { position: relative; height: 70px; width: 100%; }
+  .calc .scr .big span { position: absolute; right: 0; bottom: 0; font-size: 66px; font-weight: 700; }
+  .calc .scr .l1 { animation: lcd1 6s infinite; }
+  .calc .scr .l2 { animation: lcd2 6s infinite; }
+  @keyframes lcd1 { 0%, 62% { opacity: 1; } 66%, 100% { opacity: 0; } }
+  @keyframes lcd2 { 0%, 62% { opacity: 0; } 66%, 100% { opacity: 1; } }
+  .keys { margin-top: 28px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .key {
+    height: 92px; border-radius: 20px; display: grid; place-items: center;
+    background: #2c3340; color: var(--text); font-family: var(--mono); font-size: 40px; font-weight: 700;
+    box-shadow: 0 8px 0 #11141a;
+  }
+  .key.o1 { background: var(--p1); color: var(--dark); box-shadow: 0 8px 0 #a16b06; }
+  .key.o2 { background: var(--p2); color: var(--dark); box-shadow: 0 8px 0 #0b7c8c; }
+  .key.o3 { background: var(--p3); color: var(--dark); box-shadow: 0 8px 0 #5c8a12; }
+  .key.k3 { animation: press 6s .6s infinite; }
+  .key.kp { animation: press 6s 1.4s infinite; }
+  .key.k4 { animation: press 6s 2.2s infinite; }
+  .key.ke { animation: press 6s 3.4s infinite; }
+  @keyframes press { 0%, 6% { transform: translateY(6px); box-shadow: 0 2px 0 #11141a; filter: brightness(1.3); } 10%, 100% { transform: none; filter: none; } }
+
+  /* ---------- 2 · O que é recursividade ---------- */
+  .defn {
+    display: flex; gap: 28px; align-items: center;
+    background: var(--panel); border: 2px solid var(--line); border-radius: 22px; padding: 26px 34px;
+    font-size: 38px; line-height: 1.3;
+  }
+  .defn .ico { flex: none; width: 92px; height: 92px; border-radius: 22px; background: var(--p2a); color: var(--p2); display: grid; place-items: center; font-family: var(--mono); font-size: 54px; font-weight: 800; }
+  .defn b { color: var(--p2); }
+  .rewrite {
+    margin-top: 30px; flex: 1; border-radius: 26px; background: var(--lcd); border: 3px solid #23392a;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px;
+    position: relative; overflow: hidden;
+  }
+  .rewrite .rx {
+    font-family: var(--mono); font-size: 76px; font-weight: 700; color: var(--lcdtxt);
+    text-shadow: 0 0 18px rgba(185,244,109,.35); white-space: nowrap;
+  }
+  .rx .pr { color: rgba(185,244,109,.45); }
+  .rx .p1n { color: var(--p2); text-shadow: none; }
+  .rx .p1n.new { background: var(--p2a); border-radius: 10px; animation: pop .45s ease-out; }
+  .rx .core { color: var(--text); text-shadow: none; }
+  .rx .core b { color: var(--p3); }
+  .rx .base { background: var(--p1); color: var(--dark); border-radius: 12px; padding: 0 .2em; text-shadow: none; animation: pop .45s ease-out; }
+  .rx .val { background: var(--p2); color: var(--dark); border-radius: 12px; padding: 0 .2em; text-shadow: none; animation: pop .45s ease-out; }
+  .rx .final { font-size: 140px; }
+  .rewrite .why { font-size: 40px; color: var(--text); text-align: center; max-width: 1500px; line-height: 1.3; min-height: 2.6em; }
+  .rewrite .why code { color: var(--lcdtxt); }
+  .helps { position: absolute; right: 30px; top: 24px; display: flex; align-items: center; gap: 10px; font-size: 24px; color: var(--muted); }
+  .helps i { width: 30px; height: 30px; border-radius: 8px; border: 3px solid var(--line); transition: background .3s, border-color .3s; }
+  .helps i.on { background: var(--p3); border-color: var(--p3); }
+  .rw-phase { position: absolute; left: 30px; top: 22px; font-size: 26px; font-weight: 700; color: var(--muted); }
+
+  /* ---------- 3 · As 3 perguntas ---------- */
+  .qrow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
+  .q { display: flex; flex-direction: column; gap: 24px; }
+  .qkey {
+    --pc: var(--p1); --pd: #a16b06;
+    height: 190px; border-radius: 34px; background: #2a303c; border: 0;
+    box-shadow: 0 16px 0 #11141a, 0 24px 40px rgba(0,0,0,.4);
+    display: flex; align-items: center; gap: 26px; padding: 0 34px; text-align: left;
+    color: var(--text); transition: transform .25s, box-shadow .25s, background .35s, color .35s;
+  }
+  .q[data-p="2"] .qkey { --pc: var(--p2); --pd: #0b7c8c; }
+  .q[data-p="3"] .qkey { --pc: var(--p3); --pd: #5c8a12; }
+  .qkey .n { flex: none; width: 84px; height: 84px; border-radius: 50%; border: 4px solid var(--pc); color: var(--pc); display: grid; place-items: center; font-family: var(--disp); font-size: 48px; font-weight: 700; transition: all .35s; }
+  .qkey .qq { font-family: var(--disp); font-size: 50px; font-weight: 700; line-height: 1.05; }
+  .q.on .qkey { transform: translateY(12px); background: var(--pc); color: var(--dark); box-shadow: 0 4px 0 var(--pd), 0 10px 24px rgba(0,0,0,.35); }
+  .q.on .qkey .n { border-color: var(--dark); color: var(--dark); }
+  .ans {
+    --pc: var(--p1); --pa: var(--p1a);
+    height: 340px; border-radius: 26px; background: var(--panel); border: 2px dashed var(--line);
+    padding: 28px 30px; display: flex; flex-direction: column; gap: 16px;
+    transition: border-color .4s, background .4s;
+  }
+  .q[data-p="2"] .ans { --pc: var(--p2); --pa: var(--p2a); }
+  .q[data-p="3"] .ans { --pc: var(--p3); --pa: var(--p3a); }
+  .ans > * { opacity: 0; transform: translateY(18px); transition: opacity .45s, transform .5s cubic-bezier(.22,.9,.3,1); }
+  .q.on .ans { border-style: solid; border-color: var(--pc); background: var(--pa); }
+  .q.on .ans > * { opacity: 1; transform: none; }
+  .q.on .ans > *:nth-child(2) { transition-delay: .12s; }
+  .q.on .ans > *:nth-child(3) { transition-delay: .24s; }
+  .ans .pn { font-size: 26px; font-weight: 800; color: var(--pc); letter-spacing: .03em; }
+  .ans .tx { font-size: 32px; line-height: 1.3; }
+  .ans .cd { margin-top: auto; font-family: var(--mono); font-size: 30px; font-weight: 700; background: var(--dark); color: var(--pc); border-radius: 14px; padding: 14px 18px; white-space: nowrap; }
+  .fact {
+    margin-top: 34px; font-size: 34px; color: var(--muted); text-align: center;
+    opacity: 0; transform: translateY(16px); transition: opacity .5s, transform .5s;
+  }
+  .fact.on { opacity: 1; transform: none; }
+  .fact code { color: var(--text); font-weight: 700; }
+  .fact .c3 { font-weight: 700; }
+
+  /* ---------- 4 · Código com balões ---------- */
+  .codewrap { flex: 1; display: grid; grid-template-columns: 960px 1fr; gap: 70px; min-height: 0; }
+  .code {
+    position: relative; background: var(--panel); border: 2px solid var(--line); border-radius: 24px;
+    padding: 74px 0 22px; display: flex; flex-direction: column; justify-content: center;
+    font-family: var(--mono); font-size: 29px; line-height: 1.6;
+  }
+  .code .bar { position: absolute; left: 0; right: 0; top: 0; height: 52px; border-bottom: 2px solid var(--line); display: flex; align-items: center; gap: 12px; padding: 0 22px; }
+  .code .bar i { width: 16px; height: 16px; border-radius: 50%; background: var(--line); }
+  .code .bar span { margin-left: 10px; font-family: var(--sans); font-size: 22px; color: var(--muted); }
+  .cl { padding: 0 30px; white-space: pre; border-radius: 8px; transition: background .35s, color .35s, opacity .35s; }
+  .cl .kw { color: #c4b5fd; font-weight: 700; }
+  .cl .cm { color: #7c8598; font-style: italic; }
+  .code.focus .cl { opacity: .38; }
+  .code.focus .cl.on { opacity: 1; }
+  .cl.on.h1 { background: var(--p1a); color: var(--p1); }
+  .cl.on.h2 { background: var(--p2a); color: var(--p2); }
+  .cl.on .kw { color: inherit; }
+  #argConv { border-radius: 6px; transition: background .35s, color .35s, box-shadow .35s; }
+  #argConv.on { background: var(--p3); color: var(--dark); box-shadow: 0 0 0 6px var(--p3a); }
+  .callouts { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 22px; }
+  .co {
+    --pc: var(--p1); --pa: var(--p1a);
+    border-radius: 22px; background: var(--panel); border: 2px solid var(--line); padding: 20px 26px;
+    display: flex; gap: 20px; align-items: flex-start;
+    opacity: 0; transform: translateX(40px);
+    transition: opacity .45s, transform .5s cubic-bezier(.22,.9,.3,1), border-color .35s, background .35s;
+  }
+  .co[data-p="2"] { --pc: var(--p2); --pa: var(--p2a); }
+  .co[data-p="3"] { --pc: var(--p3); --pa: var(--p3a); }
+  .co.show { opacity: .55; transform: none; }
+  .co.on { opacity: 1; border-color: var(--pc); background: var(--pa); }
+  .co .b { flex: none; width: 56px; height: 56px; border-radius: 16px; background: var(--pc); color: var(--dark); display: grid; place-items: center; font-family: var(--disp); font-size: 32px; font-weight: 700; }
+  .co h3 { font-size: 28px; font-weight: 800; color: var(--pc); margin-bottom: 4px; }
+  .co p { font-size: 27px; line-height: 1.3; }
+  .co code { font-weight: 700; color: var(--pc); }
+  .wires { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 3; }
+  .wire { fill: none; stroke-width: 4; stroke-linecap: round; transition: stroke-dashoffset .7s ease, opacity .35s; }
+  .wire.dim { opacity: .35; }
+  .dot { transition: opacity .35s; }
+
+  /* ---------- 5 · Cartões que viram ---------- */
+  .flips { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 36px; min-height: 0; perspective: 1800px; }
+  .flip { position: relative; border: 0; padding: 0; background: none; color: inherit; transform-style: preserve-3d; transition: transform .8s cubic-bezier(.3,.7,.2,1); text-align: left; }
+  .flip.on { transform: rotateY(180deg); }
+  .face { position: absolute; inset: 0; border-radius: 30px; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  .front {
+    background: linear-gradient(170deg, #2a303c, #1b1f28); border: 2px solid var(--line);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    box-shadow: 0 18px 0 #0a0c10;
+  }
+  .front .sym { font-family: var(--mono); font-size: 210px; font-weight: 700; line-height: 1; color: var(--text); }
+  .front .nm { font-family: var(--disp); font-size: 46px; font-weight: 700; }
+  .front .hint { font-size: 24px; color: var(--muted); }
+  .back {
+    transform: rotateY(180deg); background: var(--panel); border: 3px solid var(--p2);
+    padding: 30px 28px; display: flex; flex-direction: column; gap: 18px;
+  }
+  .back h3 { font-family: var(--disp); font-size: 44px; font-weight: 700; display: flex; align-items: center; gap: 16px; margin-bottom: 6px; }
+  .back h3 span { width: 64px; height: 64px; border-radius: 16px; background: var(--p2); color: var(--dark); display: grid; place-items: center; font-family: var(--mono); font-size: 42px; }
+  .rowx { border-radius: 16px; padding: 14px 18px; }
+  .rowx small { display: block; font-size: 22px; font-weight: 800; letter-spacing: .06em; margin-bottom: 6px; }
+  .rowx div { font-family: var(--mono); font-size: 25px; font-weight: 700; white-space: nowrap; }
+  .rowx.r1 { background: var(--p1a); } .rowx.r1 small { color: var(--p1); }
+  .rowx.r2 { background: var(--p2a); } .rowx.r2 small { color: var(--p2); }
+  .rowx.r3 { background: var(--p2a); } .rowx.r3 small { color: var(--p2); }
+  .rowx .cv { color: var(--dark); background: var(--p3); border-radius: 6px; padding: 0 .15em; }
+  .flipnote { margin-top: 30px; font-size: 36px; text-align: center; color: var(--muted); opacity: 0; transition: opacity .5s; }
+  .flipnote.on { opacity: 1; }
+  .flipnote b { color: var(--text); }
+
+  /* ---------- 6 · Caixas dentro de caixas ---------- */
+  .s-box { padding-top: 60px; }
+  .boxwrap { flex: 1; display: grid; grid-template-columns: 420px 1fr; gap: 44px; min-height: 0; }
+  .pad { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .opkeys { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .opk {
+    height: 76px; border-radius: 22px; border: 0; background: #2a303c; color: var(--text);
+    box-shadow: 0 8px 0 #0a0c10; display: flex; align-items: center; gap: 14px; padding: 0 20px;
+    font-size: 25px; font-weight: 700; transition: transform .15s, background .25s, color .25s;
+  }
+  .opk b { font-family: var(--mono); font-size: 44px; width: 40px; text-align: center; }
+  .opk.sel { background: var(--p2); color: var(--dark); transform: translateY(5px); box-shadow: 0 3px 0 #0b7c8c; }
+  .numrow { display: flex; align-items: center; gap: 12px; height: 72px; background: var(--panel); border: 2px solid var(--line); border-radius: 20px; padding: 0 12px 0 22px; }
+  .numrow label { font-family: var(--mono); font-size: 36px; font-weight: 700; color: var(--muted); width: 70px; }
+  .numrow .v { flex: 1; text-align: center; font-family: var(--mono); font-size: 48px; font-weight: 700; color: var(--lcdtxt); }
+  .numrow button { width: 60px; height: 52px; border-radius: 14px; border: 0; background: #2a303c; color: var(--text); font-size: 38px; font-weight: 800; box-shadow: 0 5px 0 #0a0c10; }
+  .numrow button:disabled { opacity: .25; cursor: default; }
+  .cap { margin-top: 6px; flex: 1; min-height: 0; background: var(--panel); border: 2px solid var(--line); border-radius: 22px; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; }
+  .cap .ph { font-family: var(--disp); font-size: 34px; font-weight: 700; line-height: 1.1; }
+  .cap .tg { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+  .pill { font-size: 21px; font-weight: 800; color: var(--dark); padding: 6px 14px; border-radius: 10px; animation: pop .4s ease-out; }
+  .pill.p1 { background: var(--p1); } .pill.p2 { background: var(--p2); } .pill.p3 { background: var(--p3); }
+  .cap .dt { font-size: 25px; line-height: 1.35; color: var(--text); }
+  .cap .dt code { color: var(--lcdtxt); font-weight: 700; }
+  .cap .ct { margin-top: auto; font-size: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .bstage { position: relative; display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+  .lcd {
+    height: 120px; flex: none; border-radius: 22px; background: var(--lcd); border: 3px solid #23392a;
+    display: flex; align-items: center; justify-content: flex-end; padding: 0 34px;
+    font-family: var(--mono); font-size: 54px; font-weight: 700; color: var(--lcdtxt);
+    text-shadow: 0 0 16px rgba(185,244,109,.4); white-space: nowrap; overflow: hidden;
+  }
+  .lcd small { font-size: .5em; opacity: .65; margin-right: auto; }
+  #nest { position: relative; flex: 1; min-height: 0; }
+  .bx {
+    position: absolute; border-radius: 22px; border: 3px solid var(--line); background: rgba(30,35,45,.55);
+    transition: opacity .5s, transform .55s cubic-bezier(.22,.9,.3,1), border-color .35s, background .35s, box-shadow .35s;
+    transform-origin: 50% 0%;
+  }
+  .bx.gone { opacity: 0; transform: scale(.94); pointer-events: none; }
+  .bx.new { border-color: var(--p3); box-shadow: 0 0 0 6px var(--p3a), 0 0 40px rgba(163,230,53,.15); }
+  .bx.base { border-color: var(--p1); background: var(--p1a); box-shadow: 0 0 0 6px var(--p1a); }
+  .bx.act { border-color: var(--p2); background: rgba(34,211,238,.08); box-shadow: 0 0 0 6px var(--p2a); }
+  .bx.res { border-color: var(--p2); background: rgba(34,211,238,.12); }
+  .bh { position: absolute; left: 18px; right: 18px; top: 8px; height: 40px; display: flex; align-items: center; gap: 14px; }
+  .bh .call { font-family: var(--mono); font-size: 26px; font-weight: 700; white-space: nowrap; }
+  .bh .pc { font-family: var(--mono); font-size: 22px; font-weight: 800; color: var(--p3); border: 2px solid var(--p3); border-radius: 8px; padding: 0 8px; }
+  .bx.new .bh .pc { background: var(--p3); color: var(--dark); }
+  .slot { margin-left: auto; min-width: 120px; height: 38px; border-radius: 10px; border: 2px dashed var(--line); display: flex; align-items: center; justify-content: center; padding: 0 12px; font-family: var(--mono); font-size: 24px; font-weight: 700; color: var(--muted); white-space: nowrap; transition: all .35s; }
+  .slot.full { border: 2px solid var(--p2); background: var(--p2); color: var(--dark); }
+  .slot.bfull { border: 2px solid var(--p1); background: var(--p1); color: var(--dark); }
+  .bc { position: absolute; left: 0; right: 0; top: 52px; bottom: 0; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-weight: 700; text-align: center; pointer-events: none; }
+  .bc.basetxt { font-size: 40px; color: var(--p1); }
+  .bc.restxt { font-size: 130px; color: var(--p2); text-shadow: 0 0 30px rgba(34,211,238,.35); animation: pop .5s ease-out; }
+  .token {
+    position: absolute; z-index: 20; height: 38px; padding: 0 14px; border-radius: 10px;
+    background: var(--p2); color: var(--dark); font-family: var(--mono); font-size: 24px; font-weight: 800;
+    display: flex; align-items: center; box-shadow: 0 10px 30px rgba(34,211,238,.45); pointer-events: none;
+  }
+
+  /* ---------- 7 · Checklist ---------- */
+  .checks { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 26px; }
+  .chk { --pc: var(--p1); display: flex; align-items: center; gap: 34px; padding: 26px 34px; border-radius: 24px; background: var(--panel); border: 2px solid var(--line); transition: border-color .4s, background .4s; }
+  .chk[data-p="2"] { --pc: var(--p2); } .chk[data-p="3"] { --pc: var(--p3); }
+  .box { flex: none; width: 84px; height: 84px; border-radius: 20px; border: 4px solid var(--line); display: grid; place-items: center; font-size: 56px; font-weight: 900; color: var(--dark); transition: background .35s, border-color .35s; }
+  .box span { transform: scale(0); transition: transform .4s cubic-bezier(.3,1.6,.5,1); }
+  .chk .q2 { flex: none; width: 520px; font-family: var(--disp); font-size: 46px; font-weight: 700; }
+  .chk .a2 { font-size: 34px; line-height: 1.3; color: var(--muted); transition: color .4s; }
+  .chk .a2 code { font-weight: 700; }
+  .chk.on { border-color: var(--pc); background: rgba(255,255,255,.03); }
+  .chk.on .box { background: var(--pc); border-color: var(--pc); }
+  .chk.on .box span { transform: none; }
+  .chk.on .q2 { color: var(--pc); }
+  .chk.on .a2 { color: var(--text); }
+  .chk.on .a2 code { color: var(--pc); }
+  .motto { margin-top: 26px; text-align: center; font-family: var(--disp); font-size: 52px; font-weight: 700; opacity: 0; transform: scale(.96); transition: opacity .5s, transform .5s; }
+  .motto.on { opacity: 1; transform: none; }
+  .motto .c2, .motto .c1 { font-weight: 700; }
+
+  /* ---------- Timer LCD (canto superior direito) ---------- */
+  #timer {
+    position: absolute; top: 22px; right: 36px; z-index: 10;
+    height: 116px; display: flex; align-items: center; gap: 16px; padding: 0 14px 0 26px;
+    background: var(--lcd); border: 3px solid #23392a; border-radius: 26px;
+    box-shadow: 0 16px 40px rgba(0,0,0,.45);
+    white-space: nowrap; transition: border-color .3s, box-shadow .3s;
+  }
+  #timer .tl { display: flex; flex-direction: column; font-size: 18px; font-weight: 800; letter-spacing: .12em; color: rgba(185,244,109,.6); line-height: 1.2; }
+  #timer .time { font-family: var(--mono); font-size: 86px; font-weight: 700; line-height: 1; color: var(--lcdtxt); text-shadow: 0 0 20px rgba(185,244,109,.5); font-variant-numeric: tabular-nums; flex: none; }
+  #timer button { flex: none; height: 76px; border-radius: 18px; border: 0; font-size: 27px; font-weight: 800; }
+  #tmToggle { min-width: 196px; padding: 0 20px; background: var(--lcdtxt); color: var(--dark); box-shadow: 0 6px 0 #5c8a12; }
+  #tmReset { width: 76px; background: transparent; color: var(--lcdtxt); border: 3px solid rgba(185,244,109,.35) !important; }
+  #timer.run { border-color: var(--lcdtxt); box-shadow: 0 0 0 6px rgba(185,244,109,.18), 0 16px 40px rgba(0,0,0,.45); }
+  #timer.warn { border-color: var(--warn); box-shadow: 0 0 0 7px rgba(245,158,11,.25), 0 16px 40px rgba(0,0,0,.45); }
+  #timer.warn .time { color: var(--warn); text-shadow: 0 0 20px rgba(245,158,11,.55); }
+  #timer.over { border-color: var(--over); box-shadow: 0 0 0 9px rgba(239,68,68,.3), 0 16px 40px rgba(0,0,0,.45); }
+  #timer.over .time { color: var(--over); text-shadow: 0 0 22px rgba(239,68,68,.6); animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { 50% { opacity: .3; } }
+
+  /* ---------- Indicador de páginas ---------- */
+  #dots { position: absolute; left: 50%; bottom: 32px; transform: translateX(-50%); display: flex; gap: 14px; z-index: 10; }
+  #dots i { width: 14px; height: 14px; border-radius: 7px; background: var(--line); transition: width .4s, background .4s; }
+  #dots i.on { width: 46px; background: var(--p2); }
+  #pageno { position: absolute; right: 40px; bottom: 24px; z-index: 10; font-family: var(--mono); font-size: 26px; color: var(--muted); }
+
+  .nav { position: fixed; right: 14px; bottom: 14px; display: flex; gap: 8px; z-index: 20; opacity: 0; transition: opacity .3s; }
+  body:hover .nav { opacity: .85; }
+  .nav button { font: 700 18px var(--sans); width: 44px; height: 44px; border-radius: 10px; border: 0; background: rgba(255,255,255,.12); color: #fff; }
+
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="canvas">
+
+  <!-- 1 · Capa -->
+  <section class="slide s-cover" data-steps="1">
+    <p class="kick">mini calculadora recursiva <span>·</span> C++98</p>
+    <h1>A calculadora que <em>se chama a si própria</em></h1>
+    <p class="sub">Adição, subtração, multiplicação e divisão <b>sem ciclos</b>: só com recursividade.</p>
+    <div class="calc" aria-hidden="true">
+      <div class="scr"><small>somar(3, 4)</small><div class="big"><span class="l1">3 + 4</span><span class="l2">7</span></div></div>
+      <div class="keys">
+        <span class="key">7</span><span class="key">8</span><span class="key">9</span><span class="key o1">÷</span>
+        <span class="key k4">4</span><span class="key">5</span><span class="key">6</span><span class="key o2">×</span>
+        <span class="key">1</span><span class="key">2</span><span class="key k3">3</span><span class="key o3">−</span>
+        <span class="key">0</span><span class="key">.</span><span class="key ke">=</span><span class="key o2 kp">+</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 · O que é recursividade -->
+  <section class="slide s-what" data-steps="10">
+    <p class="kick">// 02 <span>— a ideia</span></p>
+    <h2 class="title">Pedir ajuda a uma conta menor</h2>
+    <div class="defn"><span class="ico">f()</span><p>Uma função é <b>recursiva</b> quando, para resolver um problema, chama-se a si própria com uma versão mais pequena do mesmo problema.</p></div>
+    <div class="rewrite">
+      <span class="rw-phase" id="rwPhase"></span>
+      <div class="helps" id="helps">pedidos de ajuda <i></i><i></i><i></i><i></i></div>
+      <div class="rx" id="rx"></div>
+      <p class="why" id="why"></p>
+    </div>
+  </section>
+
+  <!-- 3 · As 3 perguntas -->
+  <section class="slide s-q" data-steps="5">
+    <p class="kick">// 03 <span>— os pilares</span></p>
+    <h2 class="title">As 3 perguntas da recursão</h2>
+    <div class="qrow">
+      <div class="q" data-p="1">
+        <button class="qkey" data-q="1"><span class="n">1</span><span class="qq">Quando<br>paro?</span></button>
+        <div class="ans">
+          <p class="pn">PILAR 1 · CASO BASE</p>
+          <p class="tx">Quando a conta já é óbvia e não precisa de ajuda.</p>
+          <p class="cd">b == 0 &nbsp;·&nbsp; a &lt; b</p>
+        </div>
+      </div>
+      <div class="q" data-p="2">
+        <button class="qkey" data-q="2"><span class="n">2</span><span class="qq">Como peço<br>ajuda?</span></button>
+        <div class="ans">
+          <p class="pn">PILAR 2 · PASSO RECURSIVO</p>
+          <p class="tx">Chamo-me a mim própria com uma conta menor e, na volta, junto a minha parte.</p>
+          <p class="cd">parcial = somar(a, b - 1);</p>
+        </div>
+      </div>
+      <div class="q" data-p="3">
+        <button class="qkey" data-q="3"><span class="n">3</span><span class="qq">Estou mais<br>perto?</span></button>
+        <div class="ans">
+          <p class="pn">PILAR 3 · CONVERGÊNCIA</p>
+          <p class="tx">Sim: cada chamada tira 1 a <code>b</code> (na divisão, tira <code>b</code> a <code>a</code>).</p>
+          <p class="cd">4 → 3 → 2 → 1 → 0</p>
+        </div>
+      </div>
+    </div>
+    <p class="fact" id="fact">Lembra o fatorial? Em <code>n * fatorial(n - 1)</code>, o <code class="c3">n - 1</code> é a resposta à pergunta 3.</p>
+  </section>
+
+  <!-- 4 · Código com balões -->
+  <section class="slide s-code" data-steps="5">
+    <p class="kick">// 04 <span>— o código</span></p>
+    <h2 class="title">As 3 respostas no código</h2>
+    <div class="codewrap">
+      <div class="code" id="code">
+        <div class="bar"><i></i><i></i><i></i><span>calculadora.cpp · C++98</span></div>
+<div class="cl" data-l="0"><span class="cm">// Multiplicação recursiva: a * b = a + a * (b - 1)</span></div>
+<div class="cl" data-l="1"><span class="kw">int</span> Calculadora::multiplicar(<span class="kw">int</span> a, <span class="kw">int</span> b)</div>
+<div class="cl" data-l="2">{</div>
+<div class="cl" data-l="3">    <span class="kw">int</span> parcial;</div>
+<div class="cl" data-l="4"> </div>
+<div class="cl h1" data-l="5">    <span class="kw">if</span> (b == 0)</div>
+<div class="cl h1" data-l="6">        <span class="kw">return</span> 0;</div>
+<div class="cl" data-l="7"> </div>
+<div class="cl h2" data-l="8">    parcial = multiplicar(a, <span id="argConv">b - 1</span>);</div>
+<div class="cl" data-l="9"> </div>
+<div class="cl h2" data-l="10">    <span class="kw">return</span> a + parcial;</div>
+<div class="cl" data-l="11">}</div>
+      </div>
+      <div class="callouts">
+        <div class="co" data-k="1" data-p="1"><span class="b">1</span><div><h3>Quando paro?</h3><p>Se <code>b == 0</code>, então <code>a × 0 = 0</code>: responde logo, sem chamar ninguém.</p></div></div>
+        <div class="co" data-k="2" data-p="3"><span class="b">3</span><div><h3>Estou mais perto?</h3><p>A chamada recebe <code>b - 1</code>: 4, 3, 2, 1, 0… acaba sempre no caso base.</p></div></div>
+        <div class="co" data-k="3" data-p="2"><span class="b">2</span><div><h3>Como peço ajuda?</h3><p><code>multiplicar</code> chama <code>multiplicar</code> e guarda a resposta em <code>parcial</code>.</p></div></div>
+        <div class="co" data-k="4" data-p="2"><span class="b">2</span><div><h3>E na volta?</h3><p><code>a + parcial</code> junta mais um <code>a</code> ao que veio de dentro.</p></div></div>
+      </div>
+    </div>
+    <svg class="wires" id="wires" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
+  </section>
+
+  <!-- 5 · Cartões que viram -->
+  <section class="slide s-flip" data-steps="6">
+    <p class="kick">// 05 <span>— as 4 operações</span></p>
+    <h2 class="title">Uma receita, quatro contas</h2>
+    <div class="flips">
+      <button class="flip" data-i="1"><div class="face front"><span class="sym">+</span><span class="nm">Adição</span><span class="hint">clique para virar</span></div>
+        <div class="face back"><h3><span>+</span>somar</h3>
+          <div class="rowx r1"><small>PÁRA QUANDO</small><div>b == 0 → a</div></div>
+          <div class="rowx r2"><small>PEDE AJUDA A</small><div>somar(a, <span class="cv">b - 1</span>)</div></div>
+          <div class="rowx r3"><small>NA VOLTA</small><div>parcial + 1</div></div></div></button>
+      <button class="flip" data-i="2"><div class="face front"><span class="sym">−</span><span class="nm">Subtração</span><span class="hint">clique para virar</span></div>
+        <div class="face back"><h3><span>−</span>subtrair</h3>
+          <div class="rowx r1"><small>PÁRA QUANDO</small><div>b == 0 → a</div></div>
+          <div class="rowx r2"><small>PEDE AJUDA A</small><div>subtrair(a, <span class="cv">b - 1</span>)</div></div>
+          <div class="rowx r3"><small>NA VOLTA</small><div>parcial - 1</div></div></div></button>
+      <button class="flip" data-i="3"><div class="face front"><span class="sym">×</span><span class="nm">Multiplicação</span><span class="hint">clique para virar</span></div>
+        <div class="face back"><h3><span>×</span>multiplicar</h3>
+          <div class="rowx r1"><small>PÁRA QUANDO</small><div>b == 0 → 0</div></div>
+          <div class="rowx r2"><small>PEDE AJUDA A</small><div>multiplicar(a, <span class="cv">b - 1</span>)</div></div>
+          <div class="rowx r3"><small>NA VOLTA</small><div>a + parcial</div></div></div></button>
+      <button class="flip" data-i="4"><div class="face front"><span class="sym">÷</span><span class="nm">Divisão</span><span class="hint">clique para virar</span></div>
+        <div class="face back"><h3><span>÷</span>dividir</h3>
+          <div class="rowx r1"><small>PÁRA QUANDO</small><div>a &lt; b → 0</div></div>
+          <div class="rowx r2"><small>PEDE AJUDA A</small><div>dividir(<span class="cv">a - b</span>, b)</div></div>
+          <div class="rowx r3"><small>NA VOLTA</small><div>1 + parcial</div></div></div></button>
+    </div>
+    <p class="flipnote" id="flipnote">Só mudam a paragem e a volta: <b>o esqueleto recursivo é sempre o mesmo.</b></p>
+  </section>
+
+  <!-- 6 · Caixas dentro de caixas -->
+  <section class="slide s-box" data-steps="dyn">
+    <p class="kick">// 06 <span>— a recursão por dentro</span></p>
+    <h2 class="title">Caixas dentro de caixas</h2>
+    <div class="boxwrap">
+      <div class="pad">
+        <div class="opkeys" id="opkeys"></div>
+        <div class="numrow"><label>a</label><button data-v="a" data-d="-1" aria-label="Diminuir a">−</button><span class="v" id="va"></span><button data-v="a" data-d="1" aria-label="Aumentar a">+</button></div>
+        <div class="numrow"><label>b</label><button data-v="b" data-d="-1" aria-label="Diminuir b">−</button><span class="v" id="vb"></span><button data-v="b" data-d="1" aria-label="Aumentar b">+</button></div>
+        <div class="cap">
+          <p class="ph" id="ph"></p>
+          <div class="tg" id="tg"></div>
+          <p class="dt" id="dt"></p>
+          <p class="ct" id="ct"></p>
+        </div>
+      </div>
+      <div class="bstage">
+        <div class="lcd" id="lcd"></div>
+        <div id="nest"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 · Checklist -->
+  <section class="slide s-check" data-steps="5">
+    <p class="kick">// 07 <span>— para levar</span></p>
+    <h2 class="title">Checklist da recursão</h2>
+    <div class="checks">
+      <div class="chk" data-p="1"><span class="box"><span>✓</span></span><span class="q2">Sei quando parar?</span><span class="a2">Caso base: <code>b == 0</code> ou <code>a &lt; b</code> devolve logo a resposta.</span></div>
+      <div class="chk" data-p="2"><span class="box"><span>✓</span></span><span class="q2">Sei pedir ajuda?</span><span class="a2">Passo recursivo: chamo-me com algo menor e junto o <code>parcial</code> na volta.</span></div>
+      <div class="chk" data-p="3"><span class="box"><span>✓</span></span><span class="q2">Fico mais perto?</span><span class="a2">Convergência: <code>b - 1</code> ou <code>a - b</code> leva sempre ao caso base.</span></div>
+    </div>
+    <p class="motto" id="motto">Desce até à <span class="c1">conta óbvia</span>, sobe a <span class="c2">juntar as peças</span>.</p>
+  </section>
+
+  <div id="timer" title="Timer de 5 minutos (tecla T)">
+    <span class="tl"><span>T</span><span>E</span><span>M</span><span>P</span><span>O</span></span>
+    <span class="time" id="tmTime">05:00</span>
+    <button id="tmToggle">▶ Iniciar</button>
+    <button id="tmReset" aria-label="Repor o timer" title="Repor 5:00">↺</button>
+  </div>
+  <div id="dots"></div>
+  <div id="pageno"></div>
+</div>
+
+<div class="nav"><button id="bprev" aria-label="Anterior">◀</button><button id="bnext" aria-label="Seguinte">▶</button></div>
+
+<script>
+(function () {
+  var canvas = document.getElementById('canvas');
+  function fit() {
+    var s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    canvas.style.transform = 'translate(-50%, -50%) scale(' + s + ')';
+  }
+  addEventListener('resize', fit); fit();
+  function $(id) { return document.getElementById(id); }
+  function all(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+
+  /* ================= 2 · Reescrever a conta ================= */
+  var RA = 3, RB = 4;
+  function wrap(core, layers, newest) {
+    var s = core;
+    for (var i = 0; i < layers; i++)
+      s = '<span class="pr">(</span>' + s + '<span class="pr">)</span> <span class="p1n' + (newest && i === 0 ? ' new' : '') + '">+ 1</span>';
+    return s;
+  }
+  function renderWhat(k) {
+    var html, why, phase = '', helps = 0;
+    if (k <= RB) {
+      helps = k;
+      html = wrap('<span class="core">' + RA + ' + <b>' + (RB - k) + '</b></span>', k, k > 0);
+      phase = k === 0 ? 'a conta' : '▼ a descer';
+      why = k === 0 ? 'Como calcular <code>3 + 4</code> se a calculadora só souber somar 1?'
+        : 'Troca a conta por uma mais pequena: <code>3 + ' + (RB - k + 1) + ' = (3 + ' + (RB - k) + ') + 1</code>';
+    } else if (k === RB + 1) {
+      helps = RB; phase = '■ conta óbvia';
+      html = wrap('<span class="base">' + RA + '</span>', RB, false);
+      why = '<code>3 + 0</code> não precisa de ajuda: a resposta é <code>3</code>.';
+    } else if (k < 2 * RB + 1) {
+      var j = k - RB - 1, v = RA + j;
+      helps = RB - j; phase = '▲ a subir';
+      html = wrap('<span class="val">' + v + '</span>', RB - j, false);
+      why = 'De dentro para fora, cada parêntese fecha: <code>' + (v - 1) + ' + 1 = ' + v + '</code>';
+    } else {
+      phase = '✓ pronto';
+      html = '<span class="val final">' + (RA + RB) + '</span>';
+      why = '<code>3 + 4 = 7</code> sem nunca somar 4 de uma vez: só pedidos de ajuda e <code>+ 1</code>.';
+    }
+    $('rx').innerHTML = html; $('why').innerHTML = why; $('rwPhase').textContent = phase;
+    all('#helps i').forEach(function (el, i) { el.classList.toggle('on', i < helps); });
+  }
+
+  /* ================= 3 · As 3 perguntas ================= */
+  function renderQ(k) {
+    all('.s-q .q').forEach(function (q, i) { q.classList.toggle('on', i < k); });
+    $('fact').classList.toggle('on', k >= 4);
+  }
+
+  /* ================= 4 · Código com balões ================= */
+  var ANCH = { 1: function () { return lineEnd(5); }, 2: function () { return argPoint(); }, 3: function () { return lineEnd(8); }, 4: function () { return lineEnd(10); } };
+  var LINES_OF = { 1: [5, 6], 2: [8], 3: [8], 4: [10] };
+  var slideCode = document.querySelector('.s-code');
+  function rel(el) { var x = 0, y = 0; while (el && el !== slideCode) { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent; } return { x: x, y: y }; }
+  function lineEnd(l) {
+    var el = document.querySelector('.cl[data-l="' + l + '"]'), p = rel(el);
+    var r = document.createRange(); r.selectNodeContents(el);
+    var w = textWidth(el);
+    return { x: p.x + 30 + w + 16, y: p.y + el.offsetHeight / 2 };
+  }
+  function textWidth(el) {
+    var span = document.createElement('span'); span.style.whiteSpace = 'pre'; span.innerHTML = el.innerHTML;
+    el.innerHTML = ''; el.appendChild(span); var w = span.offsetWidth; el.innerHTML = span.innerHTML; return w;
+  }
+  function argPoint() { var a = $('argConv'), p = rel(a); return { x: p.x + a.offsetWidth / 2, y: p.y + a.offsetHeight + 6 }; }
+  var wiresBuilt = false;
+  function buildWires() {
+    var svg = $('wires'), h = '';
+    all('.co').forEach(function (co) {
+      var k = +co.dataset.k, a = ANCH[k](), p = rel(co), b = { x: p.x - 10, y: p.y + co.offsetHeight / 2 };
+      var col = getComputedStyle(co).getPropertyValue('--pc').trim();
+      var c1x = a.x + (k === 2 ? 30 : 300), c1y = k === 2 ? a.y + 90 : a.y;
+      var d = 'M' + a.x + ' ' + a.y + ' C ' + c1x + ' ' + c1y + ', ' + (b.x - 140) + ' ' + b.y + ', ' + b.x + ' ' + b.y;
+      h += '<path class="wire" id="w' + k + '" d="' + d + '" stroke="' + col + '"/>' +
+           '<circle class="dot" id="d' + k + '" cx="' + a.x + '" cy="' + a.y + '" r="8" fill="' + col + '"/>';
+    });
+    svg.innerHTML = h;
+    all('.wire').forEach(function (w) { var L = w.getTotalLength(); w.style.strokeDasharray = L; w.style.strokeDashoffset = L; w.dataset.len = L; });
+    wiresBuilt = true;
+  }
+  function renderCode(k) {
+    if (!wiresBuilt) buildWires();
+    $('code').classList.toggle('focus', k > 0);
+    var on = LINES_OF[k] || [];
+    all('.cl').forEach(function (c) { c.classList.toggle('on', on.indexOf(+c.dataset.l) >= 0 && k !== 2); });
+    $('argConv').classList.toggle('on', k === 2);
+    all('.co').forEach(function (co) { var ck = +co.dataset.k; co.classList.toggle('show', k >= ck); co.classList.toggle('on', k === ck); });
+    for (var i = 1; i <= 4; i++) {
+      var w = $('w' + i), dd = $('d' + i);
+      w.style.strokeDashoffset = k >= i ? 0 : w.dataset.len;
+      w.classList.toggle('dim', k > i);
+      dd.style.opacity = k >= i ? (k === i ? 1 : .35) : 0;
+    }
+  }
+
+  /* ================= 5 · Cartões ================= */
+  var flipState = [false, false, false, false];
+  function renderFlip(k) {
+    all('.flip').forEach(function (f, i) { f.classList.toggle('on', i < k ? true : flipState[i]); });
+    $('flipnote').classList.toggle('on', k >= 5);
+  }
+  all('.flip').forEach(function (f, i) {
+    f.addEventListener('click', function () { flipState[i] = !f.classList.contains('on'); f.classList.toggle('on'); f.blur(); });
+  });
+
+  /* ================= 6 · Caixas dentro de caixas ================= */
+  var OPS = {
+    add: { name: 'Adição', key: '+', disp: '+', fn: 'somar', p: 'b', bMin: 0,
+      isBase: function (x, y) { return y === 0; }, next: function (x, y) { return [x, y - 1]; },
+      baseVal: function (x) { return x; }, combine: function (x, p) { return p + 1; },
+      combTxt: function (x, p) { return p + ' + 1'; }, cond: function () { return 'b == 0'; } },
+    sub: { name: 'Subtração', key: '−', disp: '−', fn: 'subtrair', p: 'b', bMin: 0,
+      isBase: function (x, y) { return y === 0; }, next: function (x, y) { return [x, y - 1]; },
+      baseVal: function (x) { return x; }, combine: function (x, p) { return p - 1; },
+      combTxt: function (x, p) { return p + ' - 1'; }, cond: function () { return 'b == 0'; } },
+    mul: { name: 'Multiplicação', key: '×', disp: '×', fn: 'multiplicar', p: 'b', bMin: 0,
+      isBase: function (x, y) { return y === 0; }, next: function (x, y) { return [x, y - 1]; },
+      baseVal: function () { return 0; }, combine: function (x, p) { return x + p; },
+      combTxt: function (x, p) { return x + ' + ' + p; }, cond: function () { return 'b == 0'; } },
+    div: { name: 'Divisão', key: '÷', disp: '÷', fn: 'dividir', p: 'a', bMin: 1,
+      isBase: function (x, y) { return x < y; }, next: function (x, y) { return [x - y, y]; },
+      baseVal: function () { return 0; }, combine: function (x, p) { return 1 + p; },
+      combTxt: function (x, p) { return '1 + ' + p; }, cond: function (x, y) { return x + ' < ' + y; } }
+  };
+  var ORDER = ['mul', 'add', 'sub', 'div'], MAXV = 7;
+  var opKey = 'mul', A = 3, B = 4, frames, vals, steps, d, geo;
+  var nest = $('nest');
+
+  $('opkeys').innerHTML = ORDER.map(function (k) {
+    return '<button class="opk" data-op="' + k + '"><b>' + OPS[k].key + '</b>' + OPS[k].name + '</button>';
+  }).join('');
+
+  function f(i) { return OPS[opKey].fn + '(' + frames[i][0] + ', ' + frames[i][1] + ')'; }
+  function pv(i) { return OPS[opKey].p === 'a' ? frames[i][0] : frames[i][1]; }
+  function build() {
+    var o = OPS[opKey], x = A, y = B, i;
+    frames = [[x, y]];
+    while (!o.isBase(x, y)) { var nx = o.next(x, y); x = nx[0]; y = nx[1]; frames.push([x, y]); }
+    d = frames.length - 1;
+    vals = []; vals[d] = o.baseVal(frames[d][0], frames[d][1]);
+    for (i = d - 1; i >= 0; i--) vals[i] = o.combine(frames[i][0], vals[i + 1]);
+    steps = [{ t: 'start' }];
+    for (i = 1; i <= d; i++) steps.push({ t: 'call', k: i });
+    steps.push({ t: 'base' });
+    for (i = d - 1; i >= 0; i--) steps.push({ t: 'ret', k: i });
+    steps.push({ t: 'final' });
+    // geometria das caixas
+    var W = nest.clientWidth || 1320, H = nest.clientHeight || 640, n = frames.length;
+    var sx = Math.min(44, (W - 640) / 2 / Math.max(1, n - 1)), st = Math.min(58, (H - 170) / Math.max(1, n - 1) - 14), sb = 14;
+    geo = [];
+    var h = '';
+    for (i = 0; i < n; i++) {
+      var g = { x: i * sx, y: i * st, w: W - 2 * i * sx, h: H - i * (st + sb) };
+      geo.push(g);
+      h += '<div class="bx gone" id="bx' + i + '" style="left:' + g.x + 'px;top:' + g.y + 'px;width:' + g.w + 'px;height:' + g.h + 'px">' +
+           '<div class="bh"><span class="call">' + f(i) + '</span><span class="pc">' + o.p + ' = ' + pv(i) + '</span><span class="slot" id="sl' + i + '">?</span></div>' +
+           '<div class="bc" id="bc' + i + '"></div></div>';
+    }
+    nest.innerHTML = h;
+  }
+  function slotPos(i) {
+    var s = $('sl' + i), b = geo[i];
+    return { x: b.x + 18 + s.offsetLeft, y: b.y + 8 + s.offsetTop + 0 };
+  }
+  function fly(from, to, text) {
+    var a = slotPos(from), b = slotPos(to);
+    var t = document.createElement('div'); t.className = 'token'; t.textContent = text;
+    t.style.left = b.x + 'px'; t.style.top = b.y + 'px';
+    nest.appendChild(t);
+    var anim = t.animate([
+      { transform: 'translate(' + (a.x - b.x) + 'px,' + (a.y - b.y) + 'px) scale(1)', offset: 0 },
+      { transform: 'translate(' + ((a.x - b.x) / 2) + 'px,' + ((a.y - b.y) / 2 - 60) + 'px) scale(1.25)', offset: .5 },
+      { transform: 'translate(0,0) scale(1)', offset: 1 }
+    ], { duration: 750, easing: 'cubic-bezier(.4,0,.2,1)' });
+    anim.onfinish = function () { t.remove(); };
+  }
+
+  function renderBox(k, forward) {
+    var s = steps[k], o = OPS[opKey], n = frames.length, i;
+    var vis = s.t === 'start' ? 0 : s.t === 'call' ? s.k : d;
+    for (i = 0; i < n; i++) {
+      var el = $('bx' + i), sl = $('sl' + i), bc = $('bc' + i);
+      var gone = i > vis || (s.t === 'ret' && i > s.k) || (s.t === 'final' && i > 0);
+      var cls = 'bx';
+      if (s.t === 'call' && i === s.k) cls += ' new';
+      if (s.t === 'base' && i === d) cls += ' base';
+      if (s.t === 'ret' && i === s.k) cls += ' act';
+      if (s.t === 'final' && i === 0) cls += ' res';
+      if (gone) cls += ' gone';
+      el.className = cls;
+      sl.className = 'slot'; sl.textContent = '?'; bc.className = 'bc'; bc.textContent = '';
+      if (i === d && (s.t === 'base')) { sl.className = 'slot bfull'; sl.textContent = 'devolve ' + vals[d]; bc.className = 'bc basetxt'; bc.textContent = o.cond(frames[d][0], frames[d][1]) + '  →  ' + vals[d]; }
+      if ((s.t === 'ret' && i >= s.k && i < d) || (s.t === 'final' && i === 0)) {
+        sl.className = 'slot full'; sl.textContent = o.combTxt(frames[i][0], vals[i + 1]) + ' = ' + vals[i];
+      }
+      if (s.t === 'final' && i === 0 && d > 0) { bc.className = 'bc restxt'; bc.textContent = vals[0]; }
+      if (s.t === 'final' && d === 0) { sl.className = 'slot bfull'; sl.textContent = 'devolve ' + vals[0]; bc.className = 'bc restxt'; bc.textContent = vals[0]; }
+    }
+    if (forward && s.t === 'ret') fly(s.k + 1, s.k, String(vals[s.k + 1]));
+
+    var ph = '', tags = [], dt = '', lcd = '';
+    if (s.t === 'start') {
+      ph = 'Abre a primeira caixa'; lcd = '<small>' + A + ' ' + o.disp + ' ' + B + '</small>' + f(0) + ' = ?';
+      dt = 'A calculadora abre <code>' + f(0) + '</code>. Ainda não sabe a resposta.';
+    } else if (s.t === 'call') {
+      ph = 'Abre uma caixa mais pequena'; lcd = '<small>' + A + ' ' + o.disp + ' ' + B + '</small>' + f(s.k) + ' = ?';
+      tags = [[2, 'Passo recursivo: chama-se a si própria'], [3, 'Convergência: ' + o.p + ' ' + pv(s.k - 1) + ' → ' + pv(s.k)]];
+      dt = '<code>' + f(s.k - 1) + '</code> precisa de <code>' + f(s.k) + '</code> e fica à espera.';
+    } else if (s.t === 'base') {
+      ph = 'A caixa mais pequena'; lcd = '<small>' + A + ' ' + o.disp + ' ' + B + '</small>' + f(d) + ' = ' + vals[d];
+      tags = [[1, 'Caso base: resposta directa']];
+      dt = '<code>' + o.cond(frames[d][0], frames[d][1]) + '</code>: devolve <code>' + vals[d] + '</code> sem abrir mais caixas.';
+    } else if (s.t === 'ret') {
+      ph = 'Fecha a caixa e entrega o valor'; lcd = '<small>' + A + ' ' + o.disp + ' ' + B + '</small>' + f(s.k) + ' = ' + vals[s.k];
+      tags = [[2, 'Passo recursivo: combina na volta']];
+      dt = '<code>' + f(s.k) + '</code> recebe <code>' + vals[s.k + 1] + '</code> e devolve <code>' + o.combTxt(frames[s.k][0], vals[s.k + 1]) + ' = ' + vals[s.k] + '</code>.';
+    } else {
+      ph = 'Todas as caixas fechadas'; lcd = '<small>resultado</small>' + A + ' ' + o.disp + ' ' + B + ' = ' + vals[0];
+      dt = 'O resultado foi construído de dentro para fora' + (opKey === 'div' ? ' (divisão inteira).' : '.');
+    }
+    $('ph').textContent = ph;
+    $('tg').innerHTML = tags.map(function (t) { return '<span class="pill p' + t[0] + '">' + t[1] + '</span>'; }).join('');
+    $('dt').innerHTML = dt;
+    $('lcd').innerHTML = lcd;
+    $('ct').textContent = 'Passo ' + k + ' de ' + (steps.length - 1) + '  ·  ← → para navegar';
+  }
+  function syncInputs() {
+    var o = OPS[opKey];
+    if (B < o.bMin) B = o.bMin;
+    $('va').textContent = A; $('vb').textContent = B;
+    all('.numrow button').forEach(function (bt) {
+      var v = bt.dataset.v === 'a' ? A : B, dd = +bt.dataset.d, min = bt.dataset.v === 'a' ? 0 : o.bMin;
+      bt.disabled = (dd < 0 && v <= min) || (dd > 0 && v >= MAXV);
+    });
+    all('.opk').forEach(function (b) { b.classList.toggle('sel', b.dataset.op === opKey); });
+  }
+  function rebuild() { syncInputs(); build(); k = 0; show(); }
+  $('opkeys').addEventListener('click', function (e) {
+    var b = e.target.closest('.opk'); if (!b) return; opKey = b.dataset.op; rebuild(); b.blur();
+  });
+  all('.numrow button').forEach(function (bt) {
+    bt.addEventListener('click', function () {
+      if (bt.dataset.v === 'a') A = Math.max(0, Math.min(MAXV, A + (+bt.dataset.d)));
+      else B = Math.max(OPS[opKey].bMin, Math.min(MAXV, B + (+bt.dataset.d)));
+      rebuild(); bt.blur();
+    });
+  });
+
+  /* ================= 7 · Checklist ================= */
+  function renderCheck(k) {
+    all('.chk').forEach(function (c, i) { c.classList.toggle('on', i < k); });
+    $('motto').classList.toggle('on', k >= 4);
+  }
+
+  /* ================= Navegação ================= */
+  var slides = all('.slide'), total = slides.length, cur = 0, k = 0, lastCur = -1, lastK = -1;
+  var BOX = slides.indexOf(document.querySelector('.s-box'));
+  $('dots').innerHTML = slides.map(function () { return '<i></i>'; }).join('');
+  function stepsOf(i) { return i === BOX ? steps.length : +slides[i].dataset.steps; }
+  function show() {
+    slides.forEach(function (s, i) { s.classList.toggle('active', i === cur); s.classList.toggle('before', i < cur); });
+    if (cur === 1) renderWhat(k);
+    if (cur === 2) renderQ(k);
+    if (cur === 3) renderCode(k);
+    if (cur === 4) renderFlip(k);
+    if (cur === BOX) renderBox(k, lastCur === cur && lastK === k - 1);
+    if (cur === 6) renderCheck(k);
+    all('#dots i').forEach(function (dd, i) { dd.classList.toggle('on', i === cur); });
+    $('pageno').textContent = (cur + 1) + ' / ' + total;
+    lastCur = cur; lastK = k;
+  }
+  function next() {
+    if (k < stepsOf(cur) - 1) k++;
+    else if (cur < total - 1) { cur++; k = 0; if (cur === 4) flipState = [false, false, false, false]; }
+    else return;
+    show();
+  }
+  function prev() {
+    if (k > 0) k--;
+    else if (cur > 0) { cur--; k = stepsOf(cur) - 1; }
+    else return;
+    show();
+  }
+  document.addEventListener('keydown', function (ev) {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    switch (ev.key) {
+      case 'ArrowRight': case 'ArrowDown': case 'PageDown': case ' ': case 'Enter': ev.preventDefault(); next(); break;
+      case 'ArrowLeft': case 'ArrowUp': case 'PageUp': case 'Backspace': ev.preventDefault(); prev(); break;
+      case 'Home': cur = 0; k = 0; show(); break;
+      case 'End': cur = total - 1; k = stepsOf(cur) - 1; show(); break;
+      case 't': case 'T': tmToggleFn(); break;
+      case 'f': case 'F':
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+        break;
+    }
+  });
+  $('bnext').onclick = function (e) { next(); e.currentTarget.blur(); };
+  $('bprev').onclick = function (e) { prev(); e.currentTarget.blur(); };
+  all('.qkey').forEach(function (b) {
+    b.addEventListener('click', function () { if (cur === 2) { k = +b.dataset.q; show(); } b.blur(); });
+  });
+
+  /* ================= Timer de 5 minutos ================= */
+  var TOTAL = 5 * 60 * 1000, tmBox = $('timer'), tmTime = $('tmTime'), tmToggle = $('tmToggle');
+  var remaining = TOTAL, endAt = 0, tick = null;
+  function fmt(ms) {
+    var over = ms < 0, t = Math.ceil(Math.abs(ms) / 1000), m = Math.floor(t / 60), s2 = t % 60;
+    return (over ? '−' : '') + (m < 10 ? '0' : '') + m + ':' + (s2 < 10 ? '0' : '') + s2;
+  }
+  function tmRender() {
+    var ms = tick ? endAt - Date.now() : remaining, started = tick || remaining !== TOTAL;
+    var over = ms <= 0 && started, warn = ms > 0 && ms <= 60000 && started;
+    tmTime.textContent = fmt(ms);
+    tmBox.classList.toggle('run', !!tick && !warn && !over);
+    tmBox.classList.toggle('warn', warn);
+    tmBox.classList.toggle('over', over);
+    tmToggle.textContent = tick ? '⏸ Pausar' : (remaining === TOTAL ? '▶ Iniciar' : '▶ Continuar');
+  }
+  function tmStart() { if (tick) return; endAt = Date.now() + remaining; tick = setInterval(tmRender, 200); tmRender(); }
+  function tmStop() { if (!tick) return; remaining = endAt - Date.now(); clearInterval(tick); tick = null; tmRender(); }
+  function tmToggleFn() { tick ? tmStop() : tmStart(); }
+  tmToggle.onclick = function (e) { tmToggleFn(); e.currentTarget.blur(); };
+  $('tmReset').onclick = function (e) { clearInterval(tick); tick = null; remaining = TOTAL; tmRender(); e.currentTarget.blur(); };
+  tmRender();
+
+  /* ================= Arranque ================= */
+  syncInputs(); build();
+  renderWhat(0); renderQ(0); renderFlip(0); renderCheck(0); renderBox(0, false);
+  show();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { wiresBuilt = false; if (cur === 3) renderCode(k); });
+})();
+</script>
+</body>
+</html>
